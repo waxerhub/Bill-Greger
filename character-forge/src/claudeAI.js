@@ -3,7 +3,7 @@
 // never reaches the browser.
 
 const API_URL = '/api/messages';
-const MODEL = 'claude-opus-4-7';
+const MODEL = 'claude-opus-5-5';
 
 // ── Spell Search (streaming, with extended thinking) ─────────────────────────
 // charContext: { cls, level, race, adjSlots, memorized, notes }
@@ -69,6 +69,7 @@ export async function streamSpellSearch(query, spellData, charContext, onChunk, 
       max_tokens: 8000,
       thinking: { type: 'adaptive' },
       output_config: { effort: 'high' },
+      fallbacks: 'default',
       stream: true,
       system: systemPrompt,
       messages: [{ role: 'user', content: query }],
@@ -122,6 +123,16 @@ export function extractSpellNames(text) {
   return matches.map(function(m) { return m.slice(2, -2); });
 }
 
+// Guard non-streaming responses: throw if a safety classifier declined.
+// With fallbacks: 'default' enabled the API almost always substitutes a working
+// model, so this mostly serves as a defensive catch for the rare case it slips through.
+function checkRefusal(data) {
+  if (data && data.stop_reason === 'refusal') {
+    var why = data.stop_details && data.stop_details.explanation;
+    throw new Error('Request declined by safety classifier' + (why ? ': ' + why : ''));
+  }
+}
+
 // ── Character Generator ──────────────────────────────────────────────────────
 export async function generateCharacter(description) {
   var validRaces   = ['Human','Elf','Half-Elf','Dwarf','Gnome','Halfling','Half-Orc'];
@@ -159,6 +170,7 @@ export async function generateCharacter(description) {
     body: JSON.stringify({
       model: MODEL,
       max_tokens: 1200,
+      fallbacks: 'default',
       system: systemPrompt,
       messages: [{ role: 'user', content: description }],
     }),
@@ -170,6 +182,7 @@ export async function generateCharacter(description) {
   }
 
   var data = await response.json();
+  checkRefusal(data);
   var textBlock = data.content.find(function(b) { return b.type === 'text'; });
   if (!textBlock) throw new Error('No text block in response');
   var text = textBlock.text;
@@ -210,6 +223,7 @@ export async function suggestSpellsForCharacter(charInfo, concept, filteredSpell
     body: JSON.stringify({
       model: MODEL,
       max_tokens: 300,
+      fallbacks: 'default',
       system: systemPrompt,
       messages: [{ role: 'user', content: userMsg }],
     }),
@@ -221,6 +235,7 @@ export async function suggestSpellsForCharacter(charInfo, concept, filteredSpell
   }
 
   var data = await response.json();
+  checkRefusal(data);
   var textBlock = data.content.find(function(b) { return b.type === 'text'; });
   if (!textBlock) throw new Error('No text block in response');
   var raw = textBlock.text.replace(/```(?:json)?\n?/g, '').replace(/```\n?/g, '').trim();
@@ -245,6 +260,7 @@ export async function fetchSpellDescription(spell) {
     body: JSON.stringify({
       model: MODEL,
       max_tokens: 180,
+      fallbacks: 'default',
       system:
         'You are an AD&D 2nd Edition spell reference. ' +
         'When asked about a spell, give a concise 2-3 sentence description covering: ' +
@@ -264,6 +280,7 @@ export async function fetchSpellDescription(spell) {
   }
 
   var data = await response.json();
+  checkRefusal(data);
   var textBlock = data.content.find(function(b) { return b.type === 'text'; });
   if (!textBlock) throw new Error('No text block in response');
   return textBlock.text.trim();
@@ -314,6 +331,7 @@ export async function generateMagicItem(description) {
     body: JSON.stringify({
       model: MODEL,
       max_tokens: 700,
+      fallbacks: 'default',
       system: systemPrompt,
       messages: [{ role: 'user', content: description }],
     }),
@@ -325,6 +343,7 @@ export async function generateMagicItem(description) {
   }
 
   var data = await response.json();
+  checkRefusal(data);
   var textBlock = data.content.find(function(b) { return b.type === 'text'; });
   if (!textBlock) throw new Error('No text block in response');
   var text = textBlock.text.replace(/```(?:json)?\n?/g, '').replace(/```\n?/g, '').trim();

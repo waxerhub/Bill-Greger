@@ -47,6 +47,7 @@ app.post('/api/messages', async (req, res) => {
         'content-type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'server-side-fallback-2026-07-01',
       },
       body: JSON.stringify(req.body),
     });
@@ -118,10 +119,12 @@ app.post('/api/parse-pdf', async (req, res) => {
         'content-type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'server-side-fallback-2026-07-01',
       },
       body: JSON.stringify({
-        model: 'claude-opus-4-7',
+        model: 'claude-opus-5-5',
         max_tokens: 1200,
+        fallbacks: 'default',
         system: systemPrompt,
         messages: [{
           role: 'user',
@@ -141,6 +144,10 @@ app.post('/api/parse-pdf', async (req, res) => {
 
   const apiData = await upstream.json();
   if (!upstream.ok) return res.status(upstream.status).json(apiData);
+  if (apiData.stop_reason === 'refusal') {
+    const why = apiData.stop_details && apiData.stop_details.explanation;
+    return res.status(502).json({ error: 'Request declined by safety classifier' + (why ? ': ' + why : '') });
+  }
 
   const textBlock = apiData.content.find(b => b.type === 'text');
   if (!textBlock) return res.status(500).json({ error: 'No text in API response' });
